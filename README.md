@@ -1,34 +1,30 @@
-# Collaborative Text Editor
+# Collaborative text editor
 
-A real-time collaborative text editor in **Java 21 + JavaFX**, built over raw TCP sockets. Several users edit the same document at the same time. Every change is propagated to all connected clients and kept in sync across several replicated servers.
+A text editor where several people can edit the same document at the same time, written in Java 21 and JavaFX on top of plain TCP sockets. Every change shows up on every connected client, and the document stays in sync across several replicated servers.
 
-> Networking project, 3rd year Computer Science degree (Licence 3), Aix-Marseille University.
-> Authors: **Akram Bouhraoua** and **Redha Chabour**. The initial project skeleton (Gradle setup, JavaFX view) was provided by the course.
+I built it with Redha Chabour for the networking course in our third year of the computer science degree at Aix-Marseille University. The course gave us the starting point (the Gradle setup and the JavaFX view); everything on the server side is ours.
 
-## Architecture
+## How it grew
 
-The project was built in stages, each one a different server architecture:
+We built it in stages, and each stage is a different server architecture that's still in the code:
 
-| Class | Role |
-|---|---|
-| `ServerCentral` | Single server. Clients pull the document (`GETD`) and send edits. |
-| `ServerCentralPush` | Single server that **pushes** every edit to all connected clients. |
-| `ServerFederated` | Several peer servers that forward edits to each other. |
-| `ServerNode` | Master / peer replication: peers send writes to the master, which orders them and broadcasts them. New peers sync the full document on startup. |
-| `ServerDispatch` | Entry point on port 7000. It gives each client a server address chosen **round-robin**, which spreads the load. |
-| `RobotClient` | Load-testing client: N robots each send M random edits. |
-| `GUIClient` / `ClientController` | JavaFX client. |
+- `ServerCentral` is a single server. Clients ask for the document with `GETD` and send their edits.
+- `ServerCentralPush` is the same server, except it pushes every edit to all clients instead of waiting for them to ask.
+- `ServerFederated` has several peer servers that forward edits to each other.
+- `ServerNode` is where we ended up: one master and some peers. Peers send writes to the master, the master puts them in order and broadcasts them, and a new peer downloads the whole document when it starts.
+- `ServerDispatch` listens on port 7000 and hands each new client a server address, round-robin, so the load is spread out.
+- `RobotClient` is a load tester: N robots each send M random edits.
 
-### Text protocol
+The clients talk to the servers with a small line-based protocol:
 
-| Command | Meaning |
-|---|---|
-| `GETD` | Get the whole document (answered by `LINE …` lines, then `DONE`) |
-| `ADDL <i> <text>` | Insert a line at index *i* |
-| `MDFL <i> <text>` | Replace line *i* |
-| `RMVL <i>` | Remove line *i* |
+```
+GETD              get the whole document (answered with LINE ... lines, then DONE)
+ADDL <i> <text>   insert a line at index i
+MDFL <i> <text>   replace line i
+RMVL <i>          remove line i
+```
 
-The topology (one master and its peers) is read from `peers.cfg`:
+The master and its peers are listed in `peers.cfg`:
 
 ```
 master 127.0.0.1 8080
@@ -36,19 +32,14 @@ peer 127.0.0.1 8081
 peer 127.0.0.1 8082
 ```
 
-## Run it
+## Running it
 
-Requires JDK 21. Gradle and JavaFX are downloaded automatically.
+You need JDK 21. Gradle and JavaFX are downloaded on the first run.
 
 ```bash
-./start_servers.sh        # dispatcher (7000), master (8080), peers (8081, 8082)
-./start_clients.sh 3      # opens 3 GUI clients
-./test_charge.sh 5 100    # load test: 5 robots x 100 edits
+./start_servers.sh        # dispatcher on 7000, master on 8080, peers on 8081 and 8082
+./start_clients.sh 3      # opens 3 editor windows
+./test_charge.sh 5 100    # 5 robots sending 100 edits each
 ```
 
-## What I learned
-
-- Socket programming and designing a line-based protocol
-- Concurrency in the server: one thread per connection, `CopyOnWriteArrayList`
-- Consistency of replicated state: a single master orders the writes
-- Load balancing and load testing
+The tricky part is keeping the copies consistent. In the final version every write goes through one master, which decides the order, so all replicas apply the same edits in the same order.
